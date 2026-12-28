@@ -13,8 +13,11 @@ if [ "$target" = aws ]; then
   export AWS_PROFILE=${AWS_PROFILE:-iac-lab}
   inventory=.secrets/aws.ini kubeconfig=kubeconfig-aws state=aws.tfstate
   [ -f .secrets/aws_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -C iac-lab -f .secrets/aws_ed25519
-  echo "admin_cidr = \"$(curl -fsS -m 10 https://checkip.amazonaws.com)/32\"" > .secrets/aws.tfvars
-  terraform -chdir=terraform/aws init -input=false >/dev/null
+  cat > .secrets/aws.tfvars <<EOF
+admin_cidr     = "$(curl -fsS -m 10 https://checkip.amazonaws.com)/32"
+ssh_public_key = "$(cat .secrets/aws_ed25519.pub)"
+EOF
+  terraform -chdir=terraform/aws init -input=false -backend-config="bucket=$(terraform -chdir=terraform/bootstrap output -raw state_bucket)" >/dev/null
   terraform -chdir=terraform/aws apply -input=false -auto-approve -var-file=../../.secrets/aws.tfvars
   ip=$(terraform -chdir=terraform/aws output -raw public_ip)
   ssh_opts="-i $PWD/.secrets/aws_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$PWD/.secrets/aws_known_hosts"

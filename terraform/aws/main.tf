@@ -4,6 +4,11 @@ terraform {
   required_providers {
     aws = { source = "hashicorp/aws", version = "~> 6.0" }
   }
+  backend "s3" { # 버킷 이름은 init 때 -backend-config 로 넘긴다
+    key          = "aws.tfstate"
+    region       = "ap-southeast-2"
+    use_lockfile = true # 로컬과 CI가 동시에 바꾸지 못하게 잠근다
+  }
 }
 
 variable "region" {
@@ -21,9 +26,8 @@ variable "admin_cidr" {
 }
 
 variable "ssh_public_key" {
-  description = "SSH 공개키 파일 경로"
+  description = "SSH 공개키 내용"
   type        = string
-  default     = "../../.secrets/aws_ed25519.pub"
 }
 
 provider "aws" {
@@ -123,7 +127,7 @@ data "aws_ssm_parameter" "ubuntu" {
 
 resource "aws_key_pair" "admin" {
   key_name   = "iac-lab"
-  public_key = file(var.ssh_public_key)
+  public_key = var.ssh_public_key
 }
 
 resource "aws_instance" "node" {

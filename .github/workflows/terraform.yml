@@ -1,4 +1,4 @@
-# PR마다 형식과 문법을 검사한다. AWS 권한이 필요 없는 검사만 한다.
+# PR마다 형식과 문법을 검사하고, 읽기 전용 권한으로 AWS plan을 보여준다.
 name: terraform
 on:
   pull_request:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [terraform/aws, terraform/platform]
+        dir: [terraform/aws, terraform/bootstrap, terraform/platform]
     defaults:
       run:
         working-directory: ${{ matrix.dir }}
@@ -25,3 +25,32 @@ jobs:
       - run: terraform fmt -check -diff
       - run: terraform init -backend=false -input=false -lockfile=readonly
       - run: terraform validate
+
+  plan:
+    needs: check
+    # 포크에서 온 PR에는 AWS 권한을 주지 않는다
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # OIDC 토큰 발급용. 저장된 AWS 키는 없다
+    env:
+      TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      TF_VAR_admin_cidr: ${{ secrets.ADMIN_CIDR }}
+      TF_VAR_ssh_public_key: ${{ secrets.SSH_PUBLIC_KEY }}
+    defaults:
+      run:
+        working-directory: terraform/aws
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with: {terraform_version: 1.17.3}
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_PLAN_ROLE_ARN }}
+          aws-region: ap-southeast-2
+          mask-aws-account-id: true
+      - run: terraform init -input=false -lockfile=readonly -backend-config="bucket=$TF_STATE_BUCKET"
+      - run: terraform plan -input=false -lock=false # 읽기 전용 역할이라 잠금 파일을 쓰지 않는다
