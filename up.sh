@@ -31,9 +31,11 @@ EOF
   ansible -i $inventory server -m wait_for_connection -a timeout=240 >/dev/null
 else
   inventory=ansible/lima.ini kubeconfig=kubeconfig state=terraform.tfstate
+  mkdir -p .secrets/backup   # DB 백업은 VM 밖(이 폴더)에 둬서 VM을 지워도 남는다
+  mount="[{\"location\":\"$PWD/.secrets/backup\",\"mountPoint\":\"/var/backups/sensor\",\"writable\":true}]"
   pids=()
   for vm in k3s-server k3s-agent; do
-    if [ -d ~/.lima/$vm ]; then limactl start --tty=false $vm & else limactl start --tty=false --name=$vm lima.yaml & fi
+    if [ -d ~/.lima/$vm ]; then limactl start --tty=false $vm & else limactl start --tty=false --name=$vm --set ".mounts=$mount" lima.yaml & fi
     pids+=($!)
   done
   for p in "${pids[@]}"; do wait "$p"; done

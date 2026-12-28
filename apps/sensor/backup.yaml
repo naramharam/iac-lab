@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: influxdb-backup}
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 240
+      template:
+        spec:
+          restartPolicy: Never
+          nodeSelector: {node-role.kubernetes.io/control-plane: "true"}   # 백업 폴더가 있는 노드
+          containers:
+            - name: influx
+              image: influxdb:2.7
+              command: [sh, /app/backup.sh]
+              env:
+                - {name: INFLUX_HOST, value: "http://influxdb:8086"}
+                - {name: INFLUX_TOKEN, valueFrom: {secretKeyRef: {name: sensor-secrets, key: INFLUX_TOKEN}}}
+              resources: {limits: {memory: 256Mi}}
+              volumeMounts: [{name: app, mountPath: /app}, {name: backup, mountPath: /backup}]
+          volumes:
+            - {name: app, configMap: {name: backup}}
+            - {name: backup, hostPath: {path: /var/backups/sensor, type: DirectoryOrCreate}}
