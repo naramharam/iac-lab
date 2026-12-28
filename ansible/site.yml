@@ -40,7 +40,7 @@
       register: token
       no_log: true
     - name: 실습 전용 kubeconfig 가져오기 (~/.kube/config 는 건드리지 않음)
-      fetch: {src: /etc/rancher/k3s/k3s.yaml, dest: ../.secrets/kubeconfig, flat: true}
+      fetch: {src: /etc/rancher/k3s/k3s.yaml, dest: "../.secrets/{{ kubeconfig_name | default('kubeconfig') }}", flat: true}
 
 - name: 워커
   hosts: agent
