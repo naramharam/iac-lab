@@ -1,0 +1,79 @@
+# 클러스터 위의 플랫폼: 네임스페이스, 비밀값, ArgoCD. 앱 자체는 ArgoCD가 Git에서 배포한다.
+terraform {
+  required_version = ">= 1.10"
+  required_providers {
+    helm       = { source = "hashicorp/helm", version = "~> 3.3" }
+    kubernetes = { source = "hashicorp/kubernetes", version = "~> 3.6" }
+    random     = { source = "hashicorp/random", version = "~> 3.9" }
+  }
+}
+
+variable "kubeconfig" {
+  description = "실습 전용 kubeconfig. ~/.kube/config 는 쓰지 않는다."
+  type        = string
+  default     = "../../.secrets/kubeconfig"
+}
+
+provider "kubernetes" {
+  config_path = var.kubeconfig
+}
+
+provider "helm" {
+  kubernetes = { config_path = var.kubeconfig }
+}
+
+resource "kubernetes_namespace_v1" "this" {
+  for_each = toset(["argocd", "sensor"])
+  metadata { name = each.key }
+}
+
+# 값은 tfstate에만 남는다 (Git 제외). 클러스터를 새로 만들어도 같은 값이 다시 들어간다.
+resource "random_password" "sensor" {
+  for_each = toset(["INFLUX_TOKEN", "INFLUX_PASSWORD", "GRAFANA_PASSWORD"])
+  length   = 32
+  special  = false
+}
+
+resource "kubernetes_secret_v1" "sensor" {
+  metadata {
+    name      = "sensor-secrets"
+    namespace = kubernetes_namespace_v1.this["sensor"].metadata[0].name
+  }
+  data = { for k, v in random_password.sensor : k => v.result }
+}
+
+resource "helm_release" "argocd" {
+  name       = "argocd"
+  namespace  = kubernetes_namespace_v1.this["argocd"].metadata[0].name
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argo-cd"
+  version    = "7.9.1"
+  timeout    = 600
+  values = [yamlencode({
+    global         = { image = { tag = "v2.14.21" } }
+    dex            = { enabled = false } # 2GB VM이라 안 쓰는 구성요소는 끈다
+    notifications  = { enabled = false }
+    applicationSet = { replicas = 0 }
+  })]
+}
+
+# Application은 ArgoCD CRD가 생긴 뒤에만 만들 수 있어 별도 릴리스로 분리한다.
+resource "helm_release" "apps" {
+  name       = "apps"
+  namespace  = helm_release.argocd.namespace
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argocd-apps"
+  version    = "2.0.10"
+  depends_on = [kubernetes_secret_v1.sensor]
+  values = [yamlencode({
+    applications = {
+      sensor = {
+        namespace   = "argocd"
+        project     = "default"
+        source      = { repoURL = "https://github.com/naramharam/iac-lab.git", targetRevision = "main", path = "apps/sensor" }
+        destination = { server = "https://kubernetes.default.svc", namespace = "sensor" }
+        syncPolicy  = { automated = { prune = true, selfHeal = true } }
+      }
+    }
+  })]
+}

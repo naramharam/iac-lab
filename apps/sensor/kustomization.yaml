@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sensor
+resources: [mqtt.yaml, influxdb.yaml, telegraf.yaml, grafana.yaml]
+# 내용이 바뀌면 ConfigMap 이름의 해시도 바뀌어 파드가 자동 교체된다 (rollout restart 불필요)
+configMapGenerator:
+  - {name: mosquitto, files: [mosquitto.conf]}
+  - {name: publisher, files: [publish.sh]}
+  - {name: telegraf, files: [telegraf.conf]}
+  - {name: grafana, files: [datasource.yaml, dashboards.yaml, sensor.json]}

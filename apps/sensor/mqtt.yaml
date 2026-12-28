@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: mosquitto}
+spec:
+  selector: {matchLabels: {app: mosquitto}}
+  template:
+    metadata: {labels: {app: mosquitto}}
+    spec:
+      containers:
+        - name: mosquitto
+          image: eclipse-mosquitto:2.0.20
+          readinessProbe: {tcpSocket: {port: 1883}}
+          resources: {limits: {memory: 64Mi}}
+          volumeMounts: [{name: config, mountPath: /mosquitto/config}]
+      volumes: [{name: config, configMap: {name: mosquitto}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mosquitto}
+spec: {selector: {app: mosquitto}, ports: [{port: 1883}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: publisher}
+spec:
+  selector: {matchLabels: {app: publisher}}
+  template:
+    metadata: {labels: {app: publisher}}
+    spec:
+      containers:
+        - name: publisher
+          image: eclipse-mosquitto:2.0.20
+          command: [sh, /app/publish.sh]
+          resources: {limits: {memory: 32Mi}}
+          volumeMounts: [{name: app, mountPath: /app}]
+      volumes: [{name: app, configMap: {name: publisher}}]
