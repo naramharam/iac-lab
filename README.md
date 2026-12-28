@@ -18,6 +18,7 @@
 ```sh
 ./up.sh                                    # 구축
 limactl delete -f k3s-server k3s-agent     # 삭제
+./up.sh && ./restore.sh                    # 재구축 후 마지막 백업 복원 (로컬만)
 
 ./up.sh aws                                # AWS EC2에 구축 (유료, 시간당 약 $0.13)
 ./down-aws.sh                              # AWS 전부 삭제 후 잔여 확인
@@ -45,6 +46,21 @@ kubectl -n sensor get secret sensor-secrets -o jsonpath='{.data.GRAFANA_PASSWORD
 
 로컬은 VM 이미지가 캐시된 값이다. 이미지를 처음 받을 때는 VM 준비에만 253초가 걸렸다.
 
+## 백업과 복원
+
+5분마다 CronJob이 InfluxDB 전체를 VM 밖 폴더(`.secrets/backup`)에 백업하고 24시간치를 보관한다.
+`restore.sh`는 현재 클러스터보다 먼저 만들어진 백업 중 최신을 고른다. 새 클러스터가 만든 거의 빈 백업으로 덮어쓰는 실수를 막기 위해서다.
+
+VM 2대를 모두 삭제한 뒤 복구한 결과 (2026-12-28, 로컬, 1회 측정)
+
+| 항목 | 결과 |
+|---|---|
+| RTO: 재구축 시작 → 복원 완료 | 108초 (복원 자체는 3초, 데이터 80건) |
+| RPO: 백업 이후 잃은 데이터 | 약 70초치. 주기가 5분이므로 최악은 5분 남짓 |
+| 데이터 검증 | 백업 시점까지의 개수와 합계가 삭제 전과 일치 |
+
+복구하는 동안에는 수집도 멈추므로 그래프에는 총 189초의 빈 구간이 생겼다.
+
 ## AWS 구성
 
 - 들어오는 포트는 관리자 IP의 SSH(22)뿐이다. k3s API와 Grafana는 SSH 터널로 접속한다.
@@ -66,4 +82,5 @@ kubectl -n sensor get secret sensor-secrets -o jsonpath='{.data.GRAFANA_PASSWORD
 
 - 앱 비밀값은 로컬 tfstate에만 있다. `terraform/bootstrap`의 상태도 로컬 파일이다.
 - `plan` 이후 승인 전에 바뀐 내용은 `apply`에 그대로 반영된다. 승인한 plan 파일을 넘기지 않기 때문이다.
-- 센서 데이터 백업은 자동화하지 않았다. S3 업로드와 다운로드가 되는 것까지만 확인했고 복원은 시험하지 않았다.
+- 자동 백업은 로컬에서만 VM 밖에 저장된다. AWS에서는 백업이 EC2 디스크에만 남으며 S3 자동 업로드는 아직 없다.
+- 백업 실패를 알려주는 알림이 없다.

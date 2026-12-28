@@ -14,6 +14,12 @@ variable "kubeconfig" {
   default     = "../../.secrets/kubeconfig"
 }
 
+variable "revision" {
+  description = "ArgoCD가 배포할 브랜치. 병합 전 시험할 때만 바꾼다."
+  type        = string
+  default     = "main"
+}
+
 provider "kubernetes" {
   config_path = var.kubeconfig
 }
@@ -73,7 +79,7 @@ resource "helm_release" "apps" {
       sensor = {
         namespace   = "argocd"
         project     = "default"
-        source      = { repoURL = "https://github.com/naramharam/iac-lab.git", targetRevision = "main", path = "apps/sensor" }
+        source      = { repoURL = "https://github.com/naramharam/iac-lab.git", targetRevision = var.revision, path = "apps/sensor" }
         destination = { server = "https://kubernetes.default.svc", namespace = "sensor" }
         syncPolicy  = { automated = { prune = true, selfHeal = true } }
       }
