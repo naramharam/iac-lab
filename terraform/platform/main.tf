@@ -20,6 +20,9 @@ provider "kubernetes" {
 
 provider "helm" {
   kubernetes = { config_path = var.kubeconfig }
+  # PC에 등록된 Helm 저장소 상태에 영향받지 않도록 전용 경로를 쓴다
+  repository_config_path = "${path.module}/.terraform/helm/repositories.yaml"
+  repository_cache       = "${path.module}/.terraform/helm/cache"
 }
 
 resource "kubernetes_namespace_v1" "this" {
