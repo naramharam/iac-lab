@@ -1,0 +1,9 @@
+# 서버/워커 공용 VM 정의. EC2와 조건을 맞추려고 호스트 폴더는 마운트하지 않는다.
+base: template:ubuntu-24.04
+cpus: 2
+memory: 2GiB
+disk: 15GiB
+mounts: []
+containerd: {system: false, user: false}   # k3s가 자체 containerd를 쓴다
+networks:
+- lima: user-v2                            # VM끼리 통신 가능, sudo 불필요

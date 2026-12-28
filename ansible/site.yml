@@ -1,0 +1,69 @@
+- name: 공통 - OS 설정과 k3s 바이너리 (모든 노드 동시)
+  hosts: server:agent
+  become: true
+  vars:
+    k3s_version: v1.30.5+k3s1
+    arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"
+    release: "https://github.com/k3s-io/k3s/releases/download/{{ k3s_version | urlencode }}"
+  tasks:
+    - name: inotify 한도 상향 (파드가 많을 때 too many open files 방지)
+      copy:
+        dest: /etc/sysctl.d/90-k3s.conf
+        content: "fs.inotify.max_user_instances = 512\n"
+        mode: "0644"
+      register: sysctl_file
+    - name: sysctl 적용
+      command: sysctl --system
+      when: sysctl_file is changed
+    - name: k3s 바이너리 (체크섬 검증, 이미 같으면 건너뜀)
+      get_url:
+        url: "{{ release }}/k3s{{ '-arm64' if arch == 'arm64' else '' }}"
+        checksum: "sha256:{{ release }}/sha256sum-{{ arch }}.txt"
+        dest: /usr/local/bin/k3s
+        mode: "0755"
+    - name: k3s 설치 스크립트 (같은 버전 태그로 고정)
+      get_url:
+        url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh"
+        dest: /usr/local/bin/k3s-install.sh
+        mode: "0755"
+
+- name: 서버
+  hosts: server
+  become: true
+  tasks:
+    - name: 서버 서비스 등록
+      command: k3s-install.sh server --disable=traefik
+      args: {creates: /etc/systemd/system/k3s.service}
+      environment: {INSTALL_K3S_SKIP_DOWNLOAD: "true"}
+    - name: 워커 가입용 토큰 읽기
+      slurp: {src: /var/lib/rancher/k3s/server/node-token}
+      register: token
+      no_log: true
+    - name: 실습 전용 kubeconfig 가져오기 (~/.kube/config 는 건드리지 않음)
+      fetch: {src: /etc/rancher/k3s/k3s.yaml, dest: ../.secrets/kubeconfig, flat: true}
+
+- name: 워커
+  hosts: agent
+  become: true
+  tasks:
+    - name: 워커 서비스 등록
+      command: k3s-install.sh agent
+      args: {creates: /etc/systemd/system/k3s-agent.service}
+      environment:
+        INSTALL_K3S_SKIP_DOWNLOAD: "true"
+        K3S_URL: "https://{{ hostvars[groups.server[0]].ansible_facts.default_ipv4.address }}:6443"
+        K3S_TOKEN: "{{ hostvars[groups.server[0]].token.content | b64decode | trim }}"
+      no_log: true
+
+- name: 검증 - 모든 노드 Ready
+  hosts: server:agent
+  become: true
+  tasks:
+    - name: Ready 대기
+      command: "k3s kubectl wait --for=condition=Ready node/{{ ansible_facts.hostname }} --timeout=60s"
+      delegate_to: "{{ groups.server[0] }}"
+      register: ready
+      until: ready.rc == 0
+      retries: 30
+      delay: 2
+      changed_when: false
