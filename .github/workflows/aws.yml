@@ -1,0 +1,70 @@
+# 수동 실행: Actions 탭 → aws → Run workflow. plan을 확인하고 승인해야 실제로 바뀐다.
+name: aws
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 실행할 작업
+        type: choice
+        options: [apply, destroy]
+        required: true
+permissions: {}
+concurrency:
+  group: aws
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # OIDC 토큰 발급용. 저장된 AWS 키는 없다
+    env:
+      TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      TF_VAR_admin_cidr: ${{ secrets.ADMIN_CIDR }}
+      TF_VAR_ssh_public_key: ${{ secrets.SSH_PUBLIC_KEY }}
+    defaults:
+      run:
+        working-directory: terraform/aws
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with: {terraform_version: 1.17.3}
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_PLAN_ROLE_ARN }}
+          aws-region: ap-southeast-2
+          mask-aws-account-id: true
+      - run: terraform init -input=false -lockfile=readonly -backend-config="bucket=$TF_STATE_BUCKET"
+      - run: terraform plan -input=false -lock=false ${{ inputs.action == 'destroy' && '-destroy' || '' }}
+
+  run:
+    needs: plan
+    environment: aws # 지정된 승인자가 허용해야 시작하고, 그때만 쓰기 역할을 받을 수 있다
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # OIDC 토큰 발급용. 저장된 AWS 키는 없다
+    env:
+      TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      TF_VAR_admin_cidr: ${{ secrets.ADMIN_CIDR }}
+      TF_VAR_ssh_public_key: ${{ secrets.SSH_PUBLIC_KEY }}
+    defaults:
+      run:
+        working-directory: terraform/aws
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with: {terraform_version: 1.17.3}
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_APPLY_ROLE_ARN }}
+          aws-region: ap-southeast-2
+          mask-aws-account-id: true
+      - run: terraform init -input=false -lockfile=readonly -backend-config="bucket=$TF_STATE_BUCKET"
+      # 저장소가 공개라 plan 파일을 아티팩트로 넘기지 않고 다시 계산한다
+      - run: terraform apply -input=false -auto-approve ${{ inputs.action == 'destroy' && '-destroy' || '' }}

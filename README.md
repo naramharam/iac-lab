@@ -51,7 +51,19 @@ kubectl -n sensor get secret sensor-secrets -o jsonpath='{.data.GRAFANA_PASSWORD
 - EC2는 액세스 키 없이 IAM 역할로 백업 버킷 하나만 쓴다. IMDSv2 hop limit 1로 파드가 이 역할을 가져가지 못하게 했다.
 - NAT Gateway와 EKS는 비용 때문에 쓰지 않는다.
 
+## CI
+
+| 언제 | 하는 일 | AWS 권한 |
+|---|---|---|
+| PR | `fmt`, `validate`, `plan` | 읽기 전용 역할 |
+| Actions → aws → Run workflow | `plan` 후 승인하면 `apply` 또는 `destroy` | 승인된 `aws` 환경에서만 쓰기 역할 |
+
+- 액세스 키를 저장하지 않고 GitHub OIDC로 단기 자격 증명을 받는다. 역할은 저장소 고유 번호까지 확인한다.
+- 상태 파일은 S3에 두고 잠금을 건다. 버킷, OIDC, 역할은 `terraform/bootstrap`에서 최초 1회 만들며 `destroy` 대상이 아니다.
+- 저장소가 공개라 계정 번호와 관리자 IP는 Secrets로 가린다. 관리자 IP가 바뀌면 `ADMIN_CIDR`을 갱신한다.
+
 ## 한계
 
-- 비밀값은 로컬 tfstate에만 있다.
+- 앱 비밀값은 로컬 tfstate에만 있다. `terraform/bootstrap`의 상태도 로컬 파일이다.
+- `plan` 이후 승인 전에 바뀐 내용은 `apply`에 그대로 반영된다. 승인한 plan 파일을 넘기지 않기 때문이다.
 - 센서 데이터 백업은 자동화하지 않았다. S3 업로드와 다운로드가 되는 것까지만 확인했고 복원은 시험하지 않았다.
