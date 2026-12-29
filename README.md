@@ -77,7 +77,7 @@ kubectl -n sensor get secret sensor-secrets -o jsonpath='{.data.GRAFANA_PASSWORD
 - 데이터가 없거나 DB를 조회할 수 없는 경우도 장애로 처리한다.
 - 웹훅은 `.secrets/platform.tfvars`에 `discord_webhook = "..."`로 적고 `./up.sh`를 실행한다. 이미 떠 있는 Grafana는 `kubectl -n sensor rollout restart deploy/grafana`로 다시 읽힌다.
 
-장애 훈련 회고: [구독 토픽 오타로 수집 중단](docs/postmortem-2026-12-29.md)
+회고: [구독 토픽 오타로 수집 중단 (훈련)](docs/postmortem-2026-12-29.md), [재실행 방지가 풀려 데이터를 덮어씀 (실제 사고)](docs/postmortem-2026-12-29-restore.md)
 
 노트북에서 돌리므로 맥이 잠들면 SLO도 떨어진다(첫날 밤 7.7%). 이 수치는 서비스 성과가 아니라 측정이 동작한다는 확인이다.
 
