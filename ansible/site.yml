@@ -2,7 +2,6 @@
   hosts: server:agent
   become: true
   vars:
-    k3s_version: v1.30.5+k3s1
     arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"
     release: "https://github.com/k3s-io/k3s/releases/download/{{ k3s_version | urlencode }}"
   tasks:
@@ -15,12 +14,21 @@
     - name: sysctl 적용
       command: sysctl --system
       when: sysctl_file is changed
-    - name: k3s 바이너리 (체크섬 검증, 이미 같으면 건너뜀)
+    - name: 버전별 바이너리 보관 폴더
+      file: {path: /var/lib/k3s-bin, state: directory, mode: "0755"}
+    - name: k3s 바이너리 받아두기 (체크섬 검증, 실행 중인 k3s에는 영향 없음)
       get_url:
         url: "{{ release }}/k3s{{ '-arm64' if arch == 'arm64' else '' }}"
         checksum: "sha256:{{ release }}/sha256sum-{{ arch }}.txt"
-        dest: /usr/local/bin/k3s
+        dest: "/var/lib/k3s-bin/k3s-{{ k3s_version }}"
         mode: "0755"
+    - name: 버전 교체 스크립트
+      copy: {src: files/k3s-switch.sh, dest: /usr/local/bin/k3s-switch.sh, mode: "0755"}
+    - name: 지금 버전과 같은지 비교
+      command: "cmp -s /var/lib/k3s-bin/k3s-{{ k3s_version }} /usr/local/bin/k3s"
+      register: same
+      changed_when: false
+      failed_when: false
     - name: k3s 설치 스크립트 (같은 버전 태그로 고정)
       get_url:
         url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh"
@@ -31,10 +39,20 @@
   hosts: server
   become: true
   tasks:
+    - name: 버전 교체 (DB 백업 포함, 서버 먼저)
+      command: "k3s-switch.sh k3s {{ k3s_version }}"
+      when: same.rc != 0
     - name: 서버 서비스 등록
       command: k3s-install.sh server --disable=traefik
       args: {creates: /etc/systemd/system/k3s.service}
       environment: {INSTALL_K3S_SKIP_DOWNLOAD: "true"}
+    - name: API 응답 대기
+      command: k3s kubectl get --raw /readyz
+      register: api
+      until: api.rc == 0
+      retries: 60
+      delay: 2
+      changed_when: false
     - name: 워커 가입용 토큰 읽기
       slurp: {src: /var/lib/rancher/k3s/server/node-token}
       register: token
@@ -76,6 +94,9 @@
   hosts: agent
   become: true
   tasks:
+    - name: 버전 교체 (서버 다음에)
+      command: "k3s-switch.sh k3s-agent {{ k3s_version }}"
+      when: same.rc != 0
     - name: 워커 서비스 등록
       command: k3s-install.sh agent
       args: {creates: /etc/systemd/system/k3s-agent.service}
@@ -85,12 +106,14 @@
         K3S_TOKEN: "{{ hostvars[groups.server[0]].token.content | b64decode | trim }}"
       no_log: true
 
-- name: 검증 - 모든 노드 Ready
+- name: 검증 - 모든 노드가 원하는 버전으로 Ready
   hosts: server:agent
   become: true
   tasks:
     - name: Ready 대기
-      command: "k3s kubectl wait --for=condition=Ready node/{{ ansible_facts.hostname }} --timeout=60s"
+      shell: >-
+        k3s kubectl wait --for=condition=Ready node/{{ ansible_facts.hostname }} --timeout=60s &&
+        k3s kubectl get node {{ ansible_facts.hostname }} -o jsonpath='{.status.nodeInfo.kubeletVersion}' | grep -Fx '{{ k3s_version }}'
       delegate_to: "{{ groups.server[0] }}"
       register: ready
       until: ready.rc == 0

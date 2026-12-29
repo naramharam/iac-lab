@@ -1,0 +1,19 @@
+# 업그레이드 직전으로 되돌린다: ansible-playbook -i <인벤토리> ansible/rollback.yml -e k3s_version=<이전 버전>
+# 그 사이의 쿠버네티스 변경은 사라진다. 볼륨 데이터(InfluxDB)는 건드리지 않는다.
+- hosts: agent
+  become: true
+  tasks:
+    - name: 워커 정지 (서버보다 새 버전으로 붙어 있지 않게)
+      systemd: {name: k3s-agent, state: stopped}
+
+- hosts: server
+  become: true
+  tasks:
+    - name: 서버 바이너리와 DB 되돌리기
+      command: "k3s-switch.sh k3s {{ k3s_version }} restore"
+
+- hosts: agent
+  become: true
+  tasks:
+    - name: 워커 바이너리 되돌리기
+      command: "k3s-switch.sh k3s-agent {{ k3s_version }} restore"
