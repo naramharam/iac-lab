@@ -1,4 +1,4 @@
-# Grafana 알림 규칙. $ 는 환경변수로 치환되므로 템플릿 변수는 $$ 로 적는다.
+# Grafana 알림 규칙. 웹훅 주소만 환경변수로 받는다.
 apiVersion: 1
 contactPoints:
   - name: discord
@@ -17,7 +17,7 @@ groups:
         for: 0s
         noDataState: Alerting    # 데이터가 아예 없거나
         execErrState: Alerting   # DB에 물어볼 수 없는 것도 장애다
-        annotations: {summary: '{{ $$labels.topic }} 마지막 데이터가 1분을 넘었다'}
+        annotations: {summary: '{{ $labels.topic }} 마지막 데이터가 1분을 넘었다'}
         data:
           - refId: A
             datasourceUid: influx
