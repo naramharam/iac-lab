@@ -52,8 +52,9 @@ export KUBECONFIG="$PWD/.secrets/$kubeconfig"   # ~/.kube/config 는 건드리�
 kubectl wait --for=condition=Ready node --all --timeout=60s
 echo "[시간] 노드 Ready: ${SECONDS}초"
 
+touch .secrets/platform.tfvars   # 알림 웹훅 등 선택 설정
 terraform -chdir=terraform/platform init -input=false >/dev/null
-terraform -chdir=terraform/platform apply -input=false -auto-approve -state=$state -var kubeconfig="$KUBECONFIG"
+terraform -chdir=terraform/platform apply -input=false -auto-approve -state=$state -var-file=../../.secrets/platform.tfvars -var kubeconfig="$KUBECONFIG"
 echo "[시간] ArgoCD 설치: ${SECONDS}초"
 
 # 파드 Ready가 아니라 센서 값이 실제로 DB에 저장됐는지로 완료를 판단한다

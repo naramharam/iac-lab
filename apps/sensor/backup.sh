@@ -6,4 +6,5 @@ rm -rf /backup/*.tmp
 influx backup "/backup/$name.tmp"
 mv "/backup/$name.tmp" "/backup/$name"
 ls /backup | grep 'Z$' | head -n -288 | while read -r old; do rm -rf "/backup/$old"; done   # 24시간치 보관
+influx write --org lab --bucket sensor "backup success=1i"   # 알림이 마지막 성공 시각을 본다
 echo "백업 완료: $name"

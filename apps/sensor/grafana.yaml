@@ -17,10 +17,13 @@ spec:
           env:
             - {name: GF_SECURITY_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: sensor-secrets, key: GRAFANA_PASSWORD}}}
             - {name: INFLUX_TOKEN, valueFrom: {secretKeyRef: {name: sensor-secrets, key: INFLUX_TOKEN}}}
+            - {name: GF_SERVER_ROOT_URL, value: "http://localhost:30301/"}   # 알림에 들어가는 링크 주소
+            - {name: DISCORD_WEBHOOK_URL, valueFrom: {secretKeyRef: {name: sensor-secrets, key: DISCORD_WEBHOOK_URL}}}
           readinessProbe: {httpGet: {path: /api/health, port: 3000}}
           resources: {limits: {memory: 512Mi}}
           volumeMounts:
             - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasource.yaml, subPath: datasource.yaml}
             - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml}
+            - {name: config, mountPath: /etc/grafana/provisioning/alerting/alerting.yaml, subPath: alerting.yaml}
             - {name: config, mountPath: /dashboards/sensor.json, subPath: sensor.json}
       volumes: [{name: config, configMap: {name: grafana}}]
