@@ -12,6 +12,6 @@ else:
 observe(200, 0.02)
 observe(200, 0.3)
 m = metrics()
-for line in ('_bucket{code="200",le="0.01"} 0', '_bucket{code="200",le="0.25"} 1', '_bucket{code="200",le="+Inf"} 2', '_count{code="200"} 2', '_count{code="503"} 0'):
+for line in ('_bucket{rev="dev",code="200",le="0.01"} 0', '_bucket{rev="dev",code="200",le="0.25"} 1', '_bucket{rev="dev",code="200",le="+Inf"} 2', '_count{rev="dev",code="200"} 2', '_count{rev="dev",code="503"} 0'):
     assert line in m, line
 print("통과: 응답 해석과 지표")

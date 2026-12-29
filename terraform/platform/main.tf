@@ -45,7 +45,7 @@ provider "helm" {
 }
 
 resource "kubernetes_namespace_v1" "this" {
-  for_each = toset(["argocd", "sensor"])
+  for_each = toset(["argocd", "argo-rollouts", "sensor"])
   metadata { name = each.key }
 }
 
@@ -78,6 +78,16 @@ resource "helm_release" "argocd" {
   })]
 }
 
+# 새 버전을 일부 파드에만 먼저 보내고, 지표가 나쁘면 되돌리는 컨트롤러
+resource "helm_release" "rollouts" {
+  name       = "argo-rollouts"
+  namespace  = kubernetes_namespace_v1.this["argo-rollouts"].metadata[0].name
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argo-rollouts"
+  version    = "2.44.2"
+  values     = [yamlencode({ controller = { replicas = 1 } })]
+}
+
 # Application은 ArgoCD CRD가 생긴 뒤에만 만들 수 있어 별도 릴리스로 분리한다.
 resource "helm_release" "apps" {
   name       = "apps"
@@ -85,7 +95,7 @@ resource "helm_release" "apps" {
   repository = "https://argoproj.github.io/argo-helm"
   chart      = "argocd-apps"
   version    = "2.0.10"
-  depends_on = [kubernetes_secret_v1.sensor]
+  depends_on = [kubernetes_secret_v1.sensor, helm_release.rollouts]
   values = [yamlencode({
     applications = {
       sensor = {
@@ -93,7 +103,7 @@ resource "helm_release" "apps" {
         project     = "default"
         source      = { repoURL = "https://github.com/naramharam/iac-lab.git", targetRevision = var.revision, path = "apps/sensor" }
         destination = { server = "https://kubernetes.default.svc", namespace = "sensor" }
-        syncPolicy  = { automated = { prune = true, selfHeal = true } }
+        syncPolicy  = { automated = { prune = true, selfHeal = true }, syncOptions = ["PruneLast=true"] } # 새 것이 정상이 된 뒤 옛 것을 지운다
       }
     }
   })]

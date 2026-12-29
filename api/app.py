@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 QUERY = 'SELECT "temp","humid" FROM "env" WHERE time > now()-5m GROUP BY "topic" ORDER BY time DESC LIMIT 1'
 BUCKETS = (0.01, 0.05, 0.1, 0.25, 0.5, 1, 3, float("inf"))
 METRIC = "api_request_duration_seconds"
+REV = os.environ.get("REV", "dev")   # 배포 버전별로 지표를 나눠 새 버전만 따로 본다
 lock = threading.Lock()
 counts, sums = Counter(), Counter({200: 0, 503: 0})   # 0부터 시작해야 첫 오류도 증가로 잡힌다
 
@@ -23,9 +24,9 @@ def metrics():
     with lock:
         for code, total in sums.items():
             for le in BUCKETS:
-                out.append(f'{METRIC}_bucket{{code="{code}",le="{"+Inf" if le == float("inf") else le}"}} {counts[code, le]}')
-            out.append(f'{METRIC}_sum{{code="{code}"}} {total}')
-            out.append(f'{METRIC}_count{{code="{code}"}} {counts[code, float("inf")]}')
+                out.append(f'{METRIC}_bucket{{rev="{REV}",code="{code}",le="{"+Inf" if le == float("inf") else le}"}} {counts[code, le]}')
+            out.append(f'{METRIC}_sum{{rev="{REV}",code="{code}"}} {total}')
+            out.append(f'{METRIC}_count{{rev="{REV}",code="{code}"}} {counts[code, float("inf")]}')
     return "\n".join(out) + "\n"
 
 
