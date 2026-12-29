@@ -27,6 +27,7 @@ iac-lab ansible_host=$ip ansible_user=ubuntu ansible_ssh_common_args="$ssh_opts"
 [agent]
 [all:vars]
 kubeconfig_name=$kubeconfig
+backup_bucket=$(terraform -chdir=terraform/aws output -raw backup_bucket)
 EOF
   ansible -i $inventory server -m wait_for_connection -a timeout=240 >/dev/null
 else
@@ -44,9 +45,9 @@ echo "[시간] 서버 준비: ${SECONDS}초"
 
 ansible-playbook -i $inventory ansible/site.yml
 if [ "$target" = aws ]; then   # k3s API와 Grafana는 인터넷에 열지 않고 SSH 터널로만 접속한다
-  ssh $ssh_opts -S "$PWD/.secrets/aws.sock" -O check ubuntu@$ip 2>/dev/null ||
-    ssh $ssh_opts -fNM -S "$PWD/.secrets/aws.sock" -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
-      -L 127.0.0.1:6443:127.0.0.1:6443 -L 127.0.0.1:30301:127.0.0.1:30301 ubuntu@$ip
+  ssh -S "$PWD/.secrets/aws.sock" -O exit aws 2>/dev/null || true   # 서버가 바뀌었을 수 있으니 항상 새로 연다
+  ssh $ssh_opts -fNM -S "$PWD/.secrets/aws.sock" -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
+    -L 127.0.0.1:6443:127.0.0.1:6443 -L 127.0.0.1:30301:127.0.0.1:30301 ubuntu@$ip
 fi
 export KUBECONFIG="$PWD/.secrets/$kubeconfig"   # ~/.kube/config 는 건드리지 않는다
 kubectl wait --for=condition=Ready node --all --timeout=60s

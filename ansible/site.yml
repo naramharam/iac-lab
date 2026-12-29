@@ -41,6 +41,36 @@
       no_log: true
     - name: 실습 전용 kubeconfig 가져오기 (~/.kube/config 는 건드리지 않음)
       fetch: {src: /etc/rancher/k3s/k3s.yaml, dest: "../.secrets/{{ kubeconfig_name | default('kubeconfig') }}", flat: true}
+    # 파드는 EC2 역할을 쓸 수 없게 막았으므로 (IMDS hop limit 1) 업로드는 서버가 직접 한다
+    - name: S3 백업 업로드 (버킷이 있는 환경만)
+      when: backup_bucket is defined
+      block:
+        - name: AWS CLI
+          command: snap install aws-cli --classic
+          args: {creates: /snap/bin/aws}
+        - name: 업로드 스크립트
+          copy: {src: files/backup-upload.sh, dest: /usr/local/bin/backup-upload.sh, mode: "0755"}
+        - name: systemd 서비스
+          copy:
+            dest: /etc/systemd/system/backup-upload.service
+            mode: "0644"
+            content: |
+              [Service]
+              Type=oneshot
+              Environment=BUCKET={{ backup_bucket }}
+              ExecStart=/usr/local/bin/backup-upload.sh
+        - name: systemd 타이머 (5분 주기 백업이 끝난 30초 뒤)
+          copy:
+            dest: /etc/systemd/system/backup-upload.timer
+            mode: "0644"
+            content: |
+              [Timer]
+              OnCalendar=*:0/5:30
+              AccuracySec=1s
+              [Install]
+              WantedBy=timers.target
+        - name: 타이머 시작
+          systemd: {name: backup-upload.timer, enabled: true, state: started, daemon_reload: true}
 
 - name: 워커
   hosts: agent
