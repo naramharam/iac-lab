@@ -7,5 +7,5 @@ configMapGenerator:
   - {name: mosquitto, files: [mosquitto.conf]}
   - {name: publisher, files: [publish.sh]}
   - {name: telegraf, files: [telegraf.conf]}
-  - {name: grafana, files: [datasource.yaml, dashboards.yaml, sensor.json]}
+  - {name: grafana, files: [datasource.yaml, dashboards.yaml, sensor.json, alerting.yaml]}
   - {name: backup, files: [backup.sh, restore.sh]}

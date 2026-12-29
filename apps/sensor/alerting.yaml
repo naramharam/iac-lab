@@ -1,0 +1,60 @@
+# Grafana 알림 규칙. $ 는 환경변수로 치환되므로 템플릿 변수는 $$ 로 적는다.
+apiVersion: 1
+contactPoints:
+  - name: discord
+    receivers:
+      - {uid: discord, type: discord, settings: {url: $DISCORD_WEBHOOK_URL}}
+policies:
+  - {receiver: discord, group_by: [alertname], group_wait: 5s, group_interval: 1m, repeat_interval: 4h}
+groups:
+  - name: sensor
+    folder: sensor
+    interval: 10s
+    rules:
+      - uid: sensor-stale
+        title: 센서 데이터 끊김
+        condition: C
+        for: 0s
+        noDataState: Alerting    # 데이터가 아예 없거나
+        execErrState: Alerting   # DB에 물어볼 수 없는 것도 장애다
+        annotations: {summary: '{{ $$labels.topic }} 마지막 데이터가 1분을 넘었다'}
+        data:
+          - refId: A
+            datasourceUid: influx
+            relativeTimeRange: {from: 21600, to: 0}
+            model:
+              refId: A
+              query: |
+                from(bucket: "sensor") |> range(start: -6h)
+                  |> filter(fn: (r) => r._measurement == "env" and r._field == "temp")
+                  |> group(columns: ["topic"]) |> max(column: "_time")
+                  |> map(fn: (r) => ({topic: r.topic, _time: now(), _value: float(v: int(v: now()) - int(v: r._time)) / 1000000000.0}))
+          - &reduce
+            refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [60]}}]}
+      - uid: backup-stale
+        title: 백업 지연
+        condition: C
+        for: 7m                  # 8분 초과가 7분 지속 = 마지막 성공 후 약 15분. 새 클러스터의 첫 백업도 기다려준다
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations: {summary: 마지막 백업 성공 후 15분이 지났다}
+        data:
+          - refId: A
+            datasourceUid: influx
+            relativeTimeRange: {from: 86400, to: 0}
+            model:
+              refId: A
+              query: |
+                from(bucket: "sensor") |> range(start: -24h)
+                  |> filter(fn: (r) => r._measurement == "backup")
+                  |> group() |> max(column: "_time")
+                  |> map(fn: (r) => ({_time: now(), _value: float(v: int(v: now()) - int(v: r._time)) / 60000000000.0}))
+          - *reduce
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [8]}}]}

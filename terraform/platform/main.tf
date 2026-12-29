@@ -20,6 +20,13 @@ variable "revision" {
   default     = "main"
 }
 
+variable "discord_webhook" {
+  description = "알림 받을 Discord 웹훅. .secrets/platform.tfvars 에만 적는다. 없으면 알림은 Grafana 화면에만 뜬다."
+  type        = string
+  sensitive   = true
+  default     = "http://127.0.0.1:9/unset"
+}
+
 provider "kubernetes" {
   config_path = var.kubeconfig
 }
@@ -48,7 +55,7 @@ resource "kubernetes_secret_v1" "sensor" {
     name      = "sensor-secrets"
     namespace = kubernetes_namespace_v1.this["sensor"].metadata[0].name
   }
-  data = { for k, v in random_password.sensor : k => v.result }
+  data = merge({ for k, v in random_password.sensor : k => v.result }, { DISCORD_WEBHOOK_URL = var.discord_webhook })
 }
 
 resource "helm_release" "argocd" {
