@@ -103,7 +103,7 @@ resource "helm_release" "apps" {
         project     = "default"
         source      = { repoURL = "https://github.com/naramharam/iac-lab.git", targetRevision = var.revision, path = "apps/sensor" }
         destination = { server = "https://kubernetes.default.svc", namespace = "sensor" }
-        syncPolicy  = { automated = { prune = true, selfHeal = true }, syncOptions = ["PruneLast=true"] } # 새 것이 정상이 된 뒤 옛 것을 지운다
+        syncPolicy  = { automated = { prune = true, selfHeal = true } }
       }
     }
   })]

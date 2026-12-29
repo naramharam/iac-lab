@@ -6,7 +6,11 @@ spec: {selector: {app: api}, ports: [{port: 8000}]}
 # 점진 배포: 파드 4개 중 1개만 새 버전으로 바꾸고, 그 파드의 지표가 나쁘면 자동으로 되돌린다
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
-metadata: {name: api}
+metadata:
+  name: api
+  # 마지막 순서여야 한다. 뒤에 남은 순서가 있으면 ArgoCD가 이 배포의 성공을 기다리고,
+  # 중단되면 같은 커밋을 5번 재시도하느라 되돌리는 커밋이 약 5분 막힌다.
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
 spec:
   replicas: 4
   selector: {matchLabels: {app: api}}
