@@ -81,6 +81,22 @@ kubectl -n sensor get secret sensor-secrets -o jsonpath='{.data.GRAFANA_PASSWORD
 
 노트북에서 돌리므로 맥이 잠들면 SLO도 떨어진다(첫날 밤 7.7%). 이 수치는 서비스 성과가 아니라 측정이 동작한다는 확인이다.
 
+## 조회 API와 배포 파이프라인
+
+센서별 최근 값을 주는 작은 API(`api/`)를 직접 만들어 아래 순서로 배포한다.
+
+```
+PR: 실제 DB에 붙여 시험 + 취약점 검사 → main 병합: 이미지를 GHCR에 올리고 배포 브랜치 생성 → 배포 PR 병합: ArgoCD가 배포
+```
+
+- 이미지 태그는 `api/`가 마지막으로 바뀐 커밋이다. 되돌릴 때는 배포 PR을 revert한다.
+- 취약점 검사는 고칠 수 있는 HIGH 이상만 막는다. 처음 만들 때 기본 이미지의 HIGH 12개를 발견해 2개로 줄였다. 남은 2개는 수정판이 없다.
+- API가 InfluxDB 관리자 토큰을 쓴다. 읽기 전용 토큰으로 바꿔야 한다.
+
+```sh
+kubectl -n sensor port-forward svc/api 8000 &   # 그다음 curl localhost:8000/sensors
+```
+
 ## 업그레이드와 롤백
 
 지원이 끝난 k3s 1.30, ArgoCD 2.14를 k3s 1.37, ArgoCD 3.6으로 앱을 켜둔 채 올렸다 (2026-12-29, 로컬).
