@@ -26,4 +26,5 @@ spec:
             - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml}
             - {name: config, mountPath: /etc/grafana/provisioning/alerting/alerting.yaml, subPath: alerting.yaml}
             - {name: config, mountPath: /dashboards/sensor.json, subPath: sensor.json}
+            - {name: config, mountPath: /dashboards/slo.json, subPath: slo.json}
       volumes: [{name: config, configMap: {name: grafana}}]

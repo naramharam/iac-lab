@@ -6,3 +6,4 @@ datasources:
     url: http://influxdb:8086
     jsonData: {version: Flux, organization: lab, defaultBucket: sensor}
     secureJsonData: {token: $INFLUX_TOKEN}
+  - {name: Prometheus, uid: prom, type: prometheus, url: "http://prometheus:9090", jsonData: {timeInterval: 15s}}
