@@ -89,6 +89,7 @@ VM 2대를 모두 삭제한 뒤 복구한 결과 (2026-12-28, 로컬, 1회 측�
 | 언제 | 하는 일 | AWS 권한 |
 |---|---|---|
 | PR | `fmt`, `validate`, `plan` | 읽기 전용 역할 |
+| PR | `tests/pipeline.sh`: 센서 → DB까지 실제로 띄워 데이터 도착 확인 | 없음 |
 | Actions → aws → Run workflow | `plan` 후 승인하면 `apply` 또는 `destroy` | 승인된 `aws` 환경에서만 쓰기 역할 |
 
 - 액세스 키를 저장하지 않고 GitHub OIDC로 단기 자격 증명을 받는다. 역할은 저장소 고유 번호까지 확인한다.
