@@ -51,7 +51,7 @@ resource "kubernetes_namespace_v1" "this" {
 
 # 값은 tfstate에만 남는다 (Git 제외). 클러스터를 새로 만들어도 같은 값이 다시 들어간다.
 resource "random_password" "sensor" {
-  for_each = toset(["INFLUX_TOKEN", "INFLUX_PASSWORD", "GRAFANA_PASSWORD"])
+  for_each = toset(["INFLUX_TOKEN", "INFLUX_PASSWORD", "INFLUX_READ_PASSWORD", "GRAFANA_PASSWORD"])
   length   = 32
   special  = false
 }

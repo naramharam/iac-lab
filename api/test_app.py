@@ -1,12 +1,17 @@
-from app import parse
+from app import metrics, observe, parse
 
-H = ",result,table,_time,_value,_field,topic\r\n"
-assert parse("") == {}
-assert parse(H + ",,0,2026-01-01T00:00:00Z,21.5,temp,sensor/house1\r\n\r\n" + H + ",,1,2026-01-01T00:00:00Z,40,hum,sensor/house1\r\n") == {
-    "sensor/house1": {"temp": 21.5, "hum": 40.0, "time": "2026-01-01T00:00:00Z"}}
+assert parse({"results": [{"statement_id": 0}]}) == {}
+assert parse({"results": [{"series": [{"tags": {"topic": "sensor/house1"}, "columns": ["time", "temp"], "values": [["t", 21.5]]}]}]}) == {
+    "sensor/house1": {"time": "t", "temp": 21.5}}
 try:
-    parse("error,reference\r\nboom,1\r\n")
+    parse({"results": [{"error": "boom"}]})
 except RuntimeError:
-    print("통과: 응답 해석")
+    pass
 else:
     raise SystemExit("실패: DB 오류를 정상으로 처리함")
+observe(200, 0.02)
+observe(200, 0.3)
+m = metrics()
+for line in ('_bucket{code="200",le="0.01"} 0', '_bucket{code="200",le="0.25"} 1', '_bucket{code="200",le="+Inf"} 2', '_count{code="200"} 2', '_count{code="503"} 0'):
+    assert line in m, line
+print("통과: 응답 해석과 지표")
