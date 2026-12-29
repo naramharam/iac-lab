@@ -58,3 +58,19 @@ groups:
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [8]}}]}
+      - uid: api-slo             # 판단은 Prometheus 규칙(rules.yml)이 하고, 여기서는 Discord로 전달만 한다
+        title: API SLO
+        condition: C
+        for: 0s
+        noDataState: OK          # 울리는 규칙이 없으면 데이터도 없다
+        execErrState: Alerting   # Prometheus가 죽은 것도 장애다
+        annotations: {summary: '{{ if $labels.what }}{{ $labels.what }}{{ else }}Prometheus에 물어볼 수 없음{{ end }}'}
+        data:
+          - refId: A
+            datasourceUid: prom
+            relativeTimeRange: {from: 60, to: 0}
+            model: {refId: A, instant: true, expr: 'max by (what) (ALERTS{alertstate="firing"})'}
+          - *reduce
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
