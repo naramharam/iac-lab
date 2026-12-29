@@ -45,7 +45,7 @@ Telegraf 구독 토픽을 `sensor/+`에서 `sensors/+`로 잘못 배포해 90초
 
 | 할 일 | 종류 | 상태 |
 |---|---|---|
-| PR에서 센서 → MQTT → Telegraf를 실제로 연결해 데이터가 나오는지 검사 | 예방 | 예정 |
+| PR에서 센서 → MQTT → Telegraf를 실제로 연결해 데이터가 DB까지 가는지 검사 | 예방 | 완료: [`tests/pipeline.sh`](../tests/pipeline.sh). 같은 오타를 넣으면 실패하는 것을 확인 |
 | 되돌릴 때 ArgoCD 새로고침을 복구 절차에 포함 | 완화 | 완료 (아래) |
 
 ```sh
