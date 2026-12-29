@@ -11,14 +11,16 @@ cleanup() { docker rm -f "$net"-{api,publisher,telegraf,mosquitto,influxdb} >/de
 trap cleanup EXIT
 docker build -q -t iac-lab-api:test "$app/../../api" >/dev/null
 docker run --rm -v "$app/../../api/test_app.py:/test_app.py:ro" iac-lab-api:test python -B /test_app.py
+docker run --rm -v "$app/../..:/repo:ro" --entrypoint promtool "$(image prom/prometheus)" test rules /repo/tests/slo-test.yaml
 docker network create "$net" >/dev/null
 
 run mosquitto -v "$app/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" "$(image eclipse-mosquitto)"
 run influxdb -e DOCKER_INFLUXDB_INIT_MODE=setup -e DOCKER_INFLUXDB_INIT_USERNAME=lab -e DOCKER_INFLUXDB_INIT_PASSWORD=ci-only-password \
-  -e DOCKER_INFLUXDB_INIT_ORG=lab -e DOCKER_INFLUXDB_INIT_BUCKET=sensor -e DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=ci-only-token "$(image influxdb)"
+  -e DOCKER_INFLUXDB_INIT_ORG=lab -e DOCKER_INFLUXDB_INIT_BUCKET=sensor -e DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=ci-only-token \
+  -e INFLUX_TOKEN=ci-only-token -e INFLUX_READ_PASSWORD=ci-only-read -v "$app/reader.sh:/app/reader.sh:ro" "$(image influxdb)"
 run publisher -v "$app/publish.sh:/app/publish.sh:ro" "$(image eclipse-mosquitto)" sh /app/publish.sh
 run telegraf -e INFLUX_TOKEN=ci-only-token -v "$app/telegraf.conf:/etc/telegraf/telegraf.conf:ro" "$(image telegraf)"
-run api -e INFLUX_TOKEN=ci-only-token --read-only --cap-drop ALL iac-lab-api:test
+run api -e INFLUX_READ_PASSWORD=ci-only-read --read-only --cap-drop ALL iac-lab-api:test
 api() { docker exec "$net-api" python -c 'import sys,urllib.request as u,urllib.error as e
 try: r=u.urlopen("http://localhost:8000/sensors",timeout=10)
 except e.HTTPError as x: r=x
@@ -37,7 +39,10 @@ if [ -z "${ok:-}" ]; then
   exit 1
 fi
 fail() { echo "실패: $1: $out"; docker logs --tail 15 "$net-api" 2>&1; exit 1; }
+for _ in 1 2; do docker exec "$net-influxdb" sh /app/reader.sh; done   # 두 번 실행해도 안전해야 한다
 out=$(api); [[ $out == 200* && $out == *sensor/house1*temp* && $out == *sensor/house2*temp* ]] || fail "API가 센서 값을 주지 않음"
+out=$(docker exec "$net-influxdb" curl -s -o /dev/null -w "%{http_code}" -u api-reader:ci-only-read --data-binary "env temp=1" "http://localhost:8086/write?db=sensor")
+[[ $out == 403 ]] || fail "읽기 전용 계정이 쓰기에 성공함"
 docker stop "$net-influxdb" >/dev/null
 out=$(api); [[ $out == 503* ]] || fail "DB가 죽었는데 503이 아님"
 t=$SECONDS; docker stop "$net-api" >/dev/null; [ $((SECONDS - t)) -lt 5 ] || fail "API가 종료 신호를 무시함"

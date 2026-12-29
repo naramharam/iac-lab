@@ -1,0 +1,5 @@
+global: {scrape_interval: 15s, evaluation_interval: 15s}
+rule_files: [rules.yml]
+scrape_configs:
+  - job_name: api
+    dns_sd_configs: [{names: [api-pods], type: A, port: 8000, refresh_interval: 10s}]   # 헤드리스 서비스로 파드 주소를 찾아 쿠버네티스 권한이 필요 없다

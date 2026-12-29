@@ -1,0 +1,24 @@
+# SLO: 30일 동안 /sensors 요청의 99%가 5xx 없이 0.25초 안에 응답한다. 에러 버짓은 1%.
+# 소진 속도 = 오류 비율 / 1%. 긴 구간은 "충분히 심각한가", 짧은 구간은 "지금도 그런가"를 본다.
+groups:
+  - name: api-slo
+    interval: 15s
+    rules:
+      - record: api:error_ratio:5m
+        expr: 1 - (sum(rate(api_request_duration_seconds_bucket{code!~"5..",le="0.25"}[5m])) or vector(0)) / sum(rate(api_request_duration_seconds_count[5m]))
+      - record: api:error_ratio:30m
+        expr: 1 - (sum(rate(api_request_duration_seconds_bucket{code!~"5..",le="0.25"}[30m])) or vector(0)) / sum(rate(api_request_duration_seconds_count[30m]))
+      - record: api:error_ratio:1h
+        expr: 1 - (sum(rate(api_request_duration_seconds_bucket{code!~"5..",le="0.25"}[1h])) or vector(0)) / sum(rate(api_request_duration_seconds_count[1h]))
+      - record: api:error_ratio:6h
+        expr: 1 - (sum(rate(api_request_duration_seconds_bucket{code!~"5..",le="0.25"}[6h])) or vector(0)) / sum(rate(api_request_duration_seconds_count[6h]))
+      - alert: ApiBudgetFast    # 14.4배: 한 시간에 30일 버짓의 2%를 쓰는 속도
+        expr: api:error_ratio:1h > 14.4 * 0.01 and api:error_ratio:5m > 14.4 * 0.01
+        labels: {what: "API 에러 버짓 급속 소진 (이 속도면 30일치가 약 2일 만에 바닥)"}
+      - alert: ApiBudgetSlow    # 6배: 여섯 시간에 5%를 쓰는 속도
+        expr: api:error_ratio:6h > 6 * 0.01 and api:error_ratio:30m > 6 * 0.01
+        labels: {what: "API 에러 버짓 지속 소진 (이 속도면 30일치가 약 5일 만에 바닥)"}
+      - alert: ApiDown          # 완전히 죽으면 요청 지표도 없으므로 따로 본다
+        expr: (sum(up{job="api"}) or vector(0)) < 1
+        for: 30s
+        labels: {what: "API 파드가 모두 응답하지 않음"}

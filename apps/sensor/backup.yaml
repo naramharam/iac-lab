@@ -19,6 +19,7 @@ spec:
               env:
                 - {name: INFLUX_HOST, value: "http://influxdb:8086"}
                 - {name: INFLUX_TOKEN, valueFrom: {secretKeyRef: {name: sensor-secrets, key: INFLUX_TOKEN}}}
+                - {name: INFLUX_READ_PASSWORD, valueFrom: {secretKeyRef: {name: sensor-secrets, key: INFLUX_READ_PASSWORD}}}   # 복원할 때만 쓴다
               resources: {limits: {memory: 256Mi}}
               volumeMounts: [{name: app, mountPath: /app}, {name: backup, mountPath: /backup}]
           volumes:

@@ -1,58 +1,79 @@
-"""센서별 최근 값을 돌려주는 조회 API. 표준 라이브러리만 쓴다.  GET /sensors, /healthz"""
-import csv, json, os, signal, sys, threading, urllib.request
+"""센서별 최근 값을 돌려주는 조회 API. 표준 라이브러리만 쓴다.  GET /sensors, /healthz, /metrics"""
+import base64, json, os, signal, sys, threading, time, urllib.parse, urllib.request
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-QUERY = '''from(bucket:"sensor") |> range(start:-5m) |> filter(fn:(r)=>r._measurement=="env")
-  |> group(columns:["topic","_field"]) |> sort(columns:["_time"]) |> last()'''
+QUERY = 'SELECT "temp","humid" FROM "env" WHERE time > now()-5m GROUP BY "topic" ORDER BY time DESC LIMIT 1'
+BUCKETS = (0.01, 0.05, 0.1, 0.25, 0.5, 1, 3, float("inf"))
+METRIC = "api_request_duration_seconds"
+lock = threading.Lock()
+counts, sums = Counter(), Counter({200: 0, 503: 0})   # 0부터 시작해야 첫 오류도 증가로 잡힌다
 
 
-def parse(text):
-    """InfluxDB CSV -> {토픽: {필드: 값, time: 시각}}. 빈 줄 다음에는 새 헤더가 온다."""
-    sensors, header = {}, None
-    for row in csv.reader(text.splitlines()):
-        if not row:
-            header = None
-        elif header is None:
-            header = row
-        else:
-            r = dict(zip(header, row))
-            if "error" in r:
-                raise RuntimeError(r["error"])
-            sensors.setdefault(r["topic"], {}).update({r["_field"]: float(r["_value"]), "time": r["_time"]})
-    return sensors
+def observe(code, seconds):
+    with lock:
+        sums[code] += seconds
+        for le in BUCKETS:
+            counts[code, le] += seconds <= le
+
+
+def metrics():
+    """/sensors 요청만 센다. 상태 확인 요청이 섞이면 성공률이 실제보다 좋아 보인다."""
+    out = [f"# TYPE {METRIC} histogram"]
+    with lock:
+        for code, total in sums.items():
+            for le in BUCKETS:
+                out.append(f'{METRIC}_bucket{{code="{code}",le="{"+Inf" if le == float("inf") else le}"}} {counts[code, le]}')
+            out.append(f'{METRIC}_sum{{code="{code}"}} {total}')
+            out.append(f'{METRIC}_count{{code="{code}"}} {counts[code, float("inf")]}')
+    return "\n".join(out) + "\n"
+
+
+def parse(body):
+    """InfluxDB 응답 -> {토픽: {time, temp, humid}}. 조회 오류도 200으로 오므로 직접 확인한다."""
+    result = body["results"][0]
+    if "error" in result:
+        raise RuntimeError(result["error"])
+    return {s["tags"]["topic"]: dict(zip(s["columns"], s["values"][0])) for s in result.get("series", [])}
 
 
 def latest():
+    # 읽기 전용 계정. 최대 3초만 기다린다
     req = urllib.request.Request(
-        os.environ.get("INFLUX_URL", "http://influxdb:8086") + "/api/v2/query?org=lab", QUERY.encode(),
-        {"Authorization": "Token " + os.environ["INFLUX_TOKEN"], "Content-Type": "application/vnd.flux", "Accept": "application/csv"})
+        os.environ.get("INFLUX_URL", "http://influxdb:8086") + "/query?" + urllib.parse.urlencode({"db": "sensor", "q": QUERY}),
+        headers={"Authorization": "Basic " + base64.b64encode(f"api-reader:{os.environ['INFLUX_READ_PASSWORD']}".encode()).decode()})
     with urllib.request.urlopen(req, timeout=3) as res:
-        return parse(res.read().decode())
+        return parse(json.load(res))
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":   # DB 장애로 API까지 재시작되지 않게 DB는 보지 않는다
             self.reply(200, {"status": "ok", "version": os.environ.get("VERSION", "dev")})
+        elif self.path == "/metrics":
+            self.reply(200, metrics(), "text/plain; version=0.0.4")
         elif self.path == "/sensors":
+            start = time.monotonic()
             try:
-                self.reply(200, latest())
+                code, body = 200, latest()
             except Exception as e:   # 자세한 원인은 로그에만 남긴다
                 print("query failed:", repr(e), file=sys.stderr, flush=True)
-                self.reply(503, {"error": "database unavailable"})
+                code, body = 503, {"error": "database unavailable"}
+            observe(code, time.monotonic() - start)
+            self.reply(code, body)
         else:
             self.reply(404, {"error": "not found"})
 
-    def reply(self, code, body):
-        data = json.dumps(body).encode()
+    def reply(self, code, body, kind="application/json"):
+        data = (body if isinstance(body, str) else json.dumps(body)).encode()
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
     def log_message(self, *args):
-        if self.path != "/healthz":
+        if self.path not in ("/healthz", "/metrics", "/sensors"):   # 요청 수는 지표로 본다
             super().log_message(*args)
 
 

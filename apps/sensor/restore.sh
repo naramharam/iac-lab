@@ -5,4 +5,5 @@ set -eu
 name=$(ls /backup | grep 'Z$' | awk -v b="$BEFORE" '$0 < b' | tail -1)
 [ -n "$name" ] || { echo "이 클러스터보다 오래된 백업이 없음"; exit 1; }
 influx restore --full "/backup/$name"
+sh /app/reader.sh   # 전체 복원은 계정까지 백업 시점으로 되돌린다
 echo "복원 완료: $name"
