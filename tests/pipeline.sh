@@ -43,7 +43,7 @@ for _ in 1 2; do docker exec "$net-influxdb" sh /app/reader.sh; done   # 두 번
 out=$(api); [[ $out == 200* && $out == *sensor/house1*temp* && $out == *sensor/house2*temp* ]] || fail "API가 센서 값을 주지 않음"
 out=$(docker exec "$net-influxdb" curl -s -o /dev/null -w "%{http_code}" -u api-reader:ci-only-read --data-binary "env temp=1" "http://localhost:8086/write?db=sensor")
 [[ $out == 403 ]] || fail "읽기 전용 계정이 쓰기에 성공함"
-docker stop "$net-influxdb" >/dev/null
+docker stop "$net-influxdb" >/dev/null; sleep 1.5   # API의 1초 캐시가 끝나기를 기다린다
 out=$(api); [[ $out == 503* ]] || fail "DB가 죽었는데 503이 아님"
 t=$SECONDS; docker stop "$net-api" >/dev/null; [ $((SECONDS - t)) -lt 5 ] || fail "API가 종료 신호를 무시함"
 echo "통과: API가 센서 2개의 값을 주고, DB가 죽으면 503"

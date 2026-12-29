@@ -47,6 +47,21 @@ def latest():
         return parse(json.load(res))
 
 
+def cached(fetch, ttl=1, state={"at": -9e9}, lock=threading.Lock()):
+    """1초에 한 번만 DB에 묻는다. 센서 값은 10초마다 바뀐다. 실패도 1초 기억해, DB가 느릴 때 요청이 줄줄이 기다리지 않게 한다."""
+    with lock:
+        if time.monotonic() - state["at"] > ttl:
+            try:
+                state.update(value=fetch(), error=None)
+            except Exception as e:
+                state["error"] = e
+                print("query failed:", repr(e), file=sys.stderr, flush=True)
+            state["at"] = time.monotonic()
+        if state["error"]:
+            raise RuntimeError("database unavailable")
+        return state["value"]
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":   # DB 장애로 API까지 재시작되지 않게 DB는 보지 않는다
@@ -56,9 +71,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/sensors":
             start = time.monotonic()
             try:
-                code, body = 200, latest()
-            except Exception as e:   # 자세한 원인은 로그에만 남긴다
-                print("query failed:", repr(e), file=sys.stderr, flush=True)
+                code, body = 200, cached(latest)
+            except Exception:   # 자세한 원인은 로그에만 남긴다
                 code, body = 503, {"error": "database unavailable"}
             observe(code, time.monotonic() - start)
             self.reply(code, body)
