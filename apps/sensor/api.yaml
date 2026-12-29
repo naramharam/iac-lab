@@ -3,13 +3,24 @@ kind: Service
 metadata: {name: api}
 spec: {selector: {app: api}, ports: [{port: 8000}]}
 ---
-apiVersion: apps/v1
-kind: Deployment
+# 점진 배포: 파드 4개 중 1개만 새 버전으로 바꾸고, 그 파드의 지표가 나쁘면 자동으로 되돌린다
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
 metadata: {name: api}
 spec:
-  replicas: 2
+  replicas: 4
   selector: {matchLabels: {app: api}}
-  strategy: {rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}   # 새 파드가 준비된 뒤에만 옛 파드를 내린다
+  strategy:
+    canary:
+      maxUnavailable: 0   # 새 파드가 준비된 뒤에만 옛 파드를 내린다
+      maxSurge: 1
+      steps:
+        - setWeight: 25
+        - analysis:
+            templates: [{templateName: api-slo}]
+            args: [{name: rev, valueFrom: {podTemplateHashValue: Latest}}]
+        - setWeight: 50
+        - pause: {duration: 30s}
   template:
     metadata: {labels: {app: api}}
     spec:
@@ -18,13 +29,36 @@ spec:
       containers:
         - name: api
           image: ghcr.io/naramharam/iac-lab-api:9d527ec54264
-          env: [{name: INFLUX_READ_PASSWORD, valueFrom: {secretKeyRef: {name: sensor-secrets, key: INFLUX_READ_PASSWORD}}}]
+          env:
+            - {name: INFLUX_READ_PASSWORD, valueFrom: {secretKeyRef: {name: sensor-secrets, key: INFLUX_READ_PASSWORD}}}
+            - {name: REV, valueFrom: {fieldRef: {fieldPath: "metadata.labels['rollouts-pod-template-hash']"}}}   # 지표에 붙일 배포 버전
           ports: [{containerPort: 8000}]
           readinessProbe: {httpGet: {path: /healthz, port: 8000}, periodSeconds: 3}
           livenessProbe: {httpGet: {path: /healthz, port: 8000}}
           lifecycle: {preStop: {sleep: {seconds: 3}}}   # 새 요청이 더 안 오게 된 뒤 종료
           resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+# SLO와 같은 기준(5xx 없이 0.25초 안)으로 새 버전만 1분간 본다. 나쁜 요청이 5% 이상인 측정이 2번이면 중단
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata: {name: api-slo}
+spec:
+  args: [{name: rev}]
+  metrics:
+    - name: error-ratio
+      initialDelay: 45s   # 지표가 두 번 이상 수집될 때까지
+      interval: 10s
+      count: 6
+      failureLimit: 1
+      successCondition: result[0] < 0.05
+      failureCondition: result[0] >= 0.05   # 요청이 없어 판단할 수 없으면 둘 다 아니므로 멈추고 사람을 기다린다
+      provider:
+        prometheus:
+          address: http://prometheus.sensor:9090
+          query: |
+            1 - (sum(rate(api_request_duration_seconds_bucket{rev="{{args.rev}}",code!~"5..",le="0.25"}[1m])) or vector(0))
+              / sum(rate(api_request_duration_seconds_count{rev="{{args.rev}}"}[1m]))
 ---
 # 실제 사용자가 없으므로 초당 2번쯤 요청을 보내 SLO를 잴 트래픽을 만든다
 apiVersion: apps/v1
