@@ -20,6 +20,12 @@ variable "revision" {
   default     = "main"
 }
 
+variable "argocd_chart_version" {
+  description = "ArgoCD 차트 버전. ArgoCD가 지원하는 쿠버네티스 범위 안에서 k3s와 번갈아 올린다."
+  type        = string
+  default     = "10.20.14"
+}
+
 variable "discord_webhook" {
   description = "알림 받을 Discord 웹훅. .secrets/platform.tfvars 에만 적는다. 없으면 알림은 Grafana 화면에만 뜬다."
   type        = string
@@ -63,10 +69,9 @@ resource "helm_release" "argocd" {
   namespace  = kubernetes_namespace_v1.this["argocd"].metadata[0].name
   repository = "https://argoproj.github.io/argo-helm"
   chart      = "argo-cd"
-  version    = "7.9.1"
+  version    = var.argocd_chart_version
   timeout    = 600
   values = [yamlencode({
-    global         = { image = { tag = "v2.14.21" } }
     dex            = { enabled = false } # 2GB VM이라 안 쓰는 구성요소는 끈다
     notifications  = { enabled = false }
     applicationSet = { replicas = 0 }
