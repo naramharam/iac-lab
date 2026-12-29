@@ -28,7 +28,7 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: api
-          image: ghcr.io/naramharam/iac-lab-api:9d527ec54264
+          image: ghcr.io/naramharam/iac-lab-api:ba9caaa95b53
           env:
             - {name: INFLUX_READ_PASSWORD, valueFrom: {secretKeyRef: {name: sensor-secrets, key: INFLUX_READ_PASSWORD}}}
             - {name: REV, valueFrom: {fieldRef: {fieldPath: "metadata.labels['rollouts-pod-template-hash']"}}}   # 지표에 붙일 배포 버전
